@@ -1,0 +1,16 @@
+# GROMACS backups and run output
+\#*\#
+*.trr
+*.xtc
+*.edr
+*.cpt
+*.tpr
+*.log
+!tests/expected/*.log
+# setup directories produced by setup_complex.sh
+*_setup/
+# force field (third party, fetched by install.sh)
+charmm36*.ff/
+# macOS
+.DS_Store
+__pycache__/

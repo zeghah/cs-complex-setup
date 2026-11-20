@@ -1,0 +1,10 @@
+# conda env for the CS complex setup pipeline
+#   conda env create -f environment.yml
+#   conda activate cs-setup
+name: cs-setup
+channels:
+  - conda-forge
+dependencies:
+  - python >=3.9
+  - numpy >=1.21
+  - networkx >=2.6

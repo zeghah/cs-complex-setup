@@ -1,0 +1,61 @@
+; nvt.mdp - NVT equilibration parameters
+; Position restraints on protein/ligand heavy atoms
+
+define              = -DPOSRES      ; Position restraint the protein/ligand
+
+; Run parameters
+integrator          = md            ; Leap-frog integrator
+nsteps              = 50000         ; 100 ps (2 fs * 50000)
+dt                  = 0.002         ; 2 fs time step
+
+; Output control
+nstxout             = 5000          ; Save coordinates every 10 ps
+nstvout             = 5000          ; Save velocities every 10 ps
+nstenergy           = 5000          ; Save energies every 10 ps
+nstlog              = 5000          ; Update log file every 10 ps
+nstxout-compressed  = 5000          ; Save compressed coordinates every 10 ps
+compressed-x-grps   = System        ; Save the whole system
+
+; Bond parameters
+continuation        = no            ; First dynamics run
+constraint_algorithm = lincs        ; Holonomic constraints
+constraints         = h-bonds       ; Bonds involving H are constrained
+lincs_iter          = 1             ; Accuracy of LINCS
+lincs_order         = 4             ; Also related to accuracy
+
+; Neighbor searching
+cutoff-scheme       = Verlet        ; Buffered neighbor searching
+ns_type             = grid          ; Search neighboring grid cells
+nstlist             = 20            ; Update neighbor list frequency
+rcoulomb            = 1.2           ; Short-range electrostatic cutoff (nm)
+rvdw                = 1.2           ; Short-range van der Waals cutoff (nm)
+
+; Electrostatics
+coulombtype         = PME           ; Particle Mesh Ewald for long-range electrostatics
+pme_order           = 4             ; Cubic interpolation
+fourierspacing      = 0.12          ; Grid spacing for FFT
+
+; VDW
+vdwtype             = Cut-off
+vdw-modifier        = Force-switch
+rvdw-switch         = 1.0
+
+; Temperature coupling
+tcoupl              = V-rescale     ; Modified Berendsen thermostat
+tc-grps             = Protein Non-Protein   ; Two coupling groups
+tau_t               = 0.1   0.1     ; Time constant (ps)
+ref_t               = 300   300     ; Reference temperature (K)
+
+; Pressure coupling
+pcoupl              = no            ; No pressure coupling in NVT
+
+; Periodic boundary conditions
+pbc                 = xyz           ; 3D PBC
+
+; Dispersion correction
+DispCorr            = EnerPres      ; Account for cut-off vdW scheme
+
+; Velocity generation
+gen_vel             = yes           ; Assign velocities from Maxwell distribution
+gen_temp            = 300           ; Temperature for Maxwell distribution
+gen_seed            = -1            ; Generate a random seed
