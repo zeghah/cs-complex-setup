@@ -20,7 +20,8 @@ fi
 
 # 2. executables
 echo "[2/4] chmod +x"
-chmod +x setup_complex.sh check_deps.sh run_tests.sh install.sh 2>/dev/null || true
+chmod +x ./*.sh 2>/dev/null || true
+for s in ./*.sh; do [[ -x "$s" ]] || echo "      WARNING: $s is still not executable" >&2; done
 
 # 3. force field
 FF=charmm36-jul2022.ff

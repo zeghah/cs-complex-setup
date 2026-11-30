@@ -33,6 +33,46 @@ python match_template.py -t templates my_complex.pdb
 
 ---
 
+## Running a whole folder
+
+```bash
+./batch_setup.sh /path/to/structures --screen-only          # look first
+./batch_setup.sh /path/to/structures --ter 0 1              # then run
+```
+
+You do **not** pass a substrate. Each structure's glycan is matched against the
+template library and the right topology is chosen per file. A structure whose
+chemistry is not in the library is reported and skipped, rather than forced onto
+the wrong topology and failing later inside grompp.
+
+Always do a `--screen-only` pass first. It prints the substrate detected for each
+file and runs nothing, so mislabelled files surface in seconds instead of after a
+long run. It also warns when a filename does not mention the substrate its
+chemistry actually is.
+
+Options:
+
+```
+  --screen-only      detect and report only, run nothing
+  --substrate NAME   force one substrate for every file (skips detection)
+  --jobs N           run N setups at once
+  --force            rebuild setups that already exist (default: skip)
+  --outdir-base DIR  where the *_setup folders go
+  --pattern GLOB     which files to take (default *.pdb and *.pdbqt)
+  --model N          for .pdbqt input, which MODEL to use (default 1)
+```
+
+Anything else is passed through to `setup_complex.sh`, so `--ter 0 1`,
+`--conda-env base`, `--salt MgCl2` and so on all work.
+
+Finished setups are skipped unless `--force`, so re-running after fixing one
+failure costs nothing. Every run writes `batch_<timestamp>.tsv` next to the
+input folder with one row per structure: substrate used, status, system size and
+setup path.
+
+`.pdbqt` input is converted automatically (`pdbqt2pdb.py`), so Vina output can be
+fed in directly; `--model N` picks the pose.
+
 ## Why this exists
 
 The substrate topology (`CARA.itp`) describes **chemistry only**: atoms, atom
@@ -152,6 +192,12 @@ later as a grompp atom-count error.
   capping the new terminus properly (`4ZB` → `0ZB` plus an `H4O` hydroxyl
   hydrogen, rotamer chosen for clearance). Deleting the lines alone leaves an O4
   with no bonding partner and no hydrogen.
+* `gag_sequence.py` — reads a glycan's sequence and sulfation order straight off
+  the connectivity, independent of residue names, atom names and file format
+  (GLYCAM, single-residue `UNL`, pdbqt, CHARMM all give the same answer). Use it
+  to answer "what is actually in this file" rather than trusting the filename.
+* `pdbqt2pdb.py` — pull any MODEL out of an AutoDock/Vina `.pdbqt` as a clean PDB
+  with real element symbols; reports the Vina score.
 * `check_deps.sh` — lists every python on the machine and whether each has the
   required modules. Run this first when something import-errors.
 

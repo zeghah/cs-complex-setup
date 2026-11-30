@@ -49,79 +49,37 @@ TPL="$PIPE/templates/$SUB"
 [[ -d "$TPL" ]] || { echo "ERROR: no template '$SUB'. Available:" >&2
                      ls "$PIPE/templates" >&2; exit 1; }
 command -v gmx >/dev/null || { echo "ERROR: gmx not on PATH" >&2; exit 1; }
-# ---- find a python that has numpy + networkx --------------------------------
-probe(){ "$1" -c 'import numpy, networkx' >/dev/null 2>&1; }
-CANDS=()
-[[ -n "${PYTHON:-}" ]] && CANDS+=("$PYTHON")
-[[ -n "${PY:-}" ]] && CANDS+=("$PY")
-# an explicitly requested conda environment wins
-if [[ -n "$CONDA_ENV" ]]; then
-  CB=$(conda info --base 2>/dev/null || echo "")
-  if [[ -z "$CB" ]]; then
-    echo "ERROR: --conda-env given but 'conda' is not on PATH" >&2; exit 1
-  fi
-  if [[ "$CONDA_ENV" == base ]]; then CE="$CB"; else CE="$CB/envs/$CONDA_ENV"; fi
-  if [[ ! -x "$CE/bin/python" ]]; then
-    echo "ERROR: no python in conda env '$CONDA_ENV' ($CE/bin/python)" >&2
-    echo "Available environments:" >&2; conda env list >&2; exit 1
-  fi
-  CANDS=("$CE/bin/python")
-else
-  CANDS+=(python3 python)
-  # every conda env we can see, base first
-  CB=$(conda info --base 2>/dev/null || echo "")
-  [[ -n "$CB" ]] && CANDS+=("$CB/bin/python3" "$CB/bin/python")
-  if [[ -n "$CB" && -d "$CB/envs" ]]; then
-    for e in "$CB"/envs/*/bin/python; do [[ -x "$e" ]] && CANDS+=("$e"); done
-  fi
-fi
-[[ -n "${CONDA_PREFIX:-}" ]] && CANDS+=("$CONDA_PREFIX/bin/python3" "$CONDA_PREFIX/bin/python")
-for c in "$HOME/anaconda3" "$HOME/opt/anaconda3" "$HOME/miniconda3" \
-         "$HOME/mambaforge" "$HOME/miniforge3" /opt/homebrew /usr/local; do
-  CANDS+=("$c/bin/python3")
+# shellcheck source=find_python.sh
+source "$PIPE/find_python.sh" || exit 1
+
+# ---- locate the force field, and fail now rather than inside pdb2gmx -------
+FFSRC=""
+for d in "$PIPE/$FF.ff" "$(dirname "$PIPE")/$FF.ff" "$(dirname "$PIPE")/pipeline/$FF.ff" \
+         "$(dirname "$PIPE")"/*_[Ss]etup/"$FF.ff" "$(dirname "$PIPE")"/*/"$FF.ff"; do
+  [[ -d "$d" ]] && { FFSRC="$d"; break; }
 done
-PYBIN=""
-REPORT=""
-for c in "${CANDS[@]}"; do
-  command -v "$c" >/dev/null 2>&1 || [[ -x "$c" ]] || continue
-  real=$(command -v "$c" 2>/dev/null || echo "$c")
-  case " $REPORT " in *" $real "*) continue;; esac
-  REPORT="$REPORT $real"
-  if probe "$c"; then PYBIN="$c"; break; fi
-done
-if [[ -z "$PYBIN" ]]; then
-  echo "ERROR: no python with both numpy and networkx was found." >&2
-  echo "" >&2
-  echo "Interpreters probed:" >&2
-  for real in $REPORT; do
-    lack=$("$real" - <<'PY' 2>/dev/null || echo "(cannot run)"
-m=[]
-for x in ("numpy","networkx"):
-    try: __import__(x)
-    except ImportError: m.append(x)
-print(" ".join(m) if m else "OK")
-PY
-)
-    printf '  %-45s missing: %s\n' "$real" "$lack" >&2
-  done
-  echo "" >&2
-  if [[ -n "$CONDA_ENV" ]]; then
-    echo "You asked for conda env '$CONDA_ENV'. Install there with:" >&2
-    echo "  conda install -n $CONDA_ENV -c conda-forge networkx numpy" >&2
+if [[ -z "$FFSRC" ]]; then
+  if [[ -n "${GMXLIB:-}" && -d "${GMXLIB}/$FF.ff" ]]; then
+    echo "force field: using \$GMXLIB/$FF.ff"
+  else
+    cat >&2 <<EOM
+ERROR: force field '$FF.ff' not found.
+
+Looked in:
+  $PIPE/$FF.ff
+  $(dirname "$PIPE")/$FF.ff
+  $(dirname "$PIPE")/pipeline/$FF.ff
+  $(dirname "$PIPE")/*_Setup/$FF.ff
+  \$GMXLIB ( ${GMXLIB:-unset} )
+
+pdb2gmx would fail with "Could not find force field" a few steps from here, so
+this stops now. Fix it once with either:
+  cp -r <an existing setup>/$FF.ff $PIPE/
+  ./install.sh            # does the same, searching neighbouring setups
+EOM
     exit 1
   fi
-  echo "Install into one of them, e.g.:" >&2
-  echo "  python3 -m pip install --user networkx" >&2
-  echo "  conda install -n base -c conda-forge networkx   # if you use conda" >&2
-  echo "" >&2
-  echo "Then re-run with:  ./setup_complex.sh ... --conda-env base" >&2
-  echo "" >&2
-  echo "Or point the script at an interpreter that already has them:" >&2
-  echo "  PYTHON=/path/to/python ./setup_complex.sh ..." >&2
-  exit 1
 fi
-
-[[ -d "$PIPE/$FF.ff" || -d "$FF.ff" ]] || echo "NOTE: $FF.ff not found in pipeline/ or cwd; relying on GMXLIB"
 
 # default: a sibling of pipeline/, i.e. alongside your existing *_Setup folders,
 # regardless of which directory you happen to run this from
@@ -143,9 +101,10 @@ say "setup_complex.sh  $(date)"
   echo "gmx       : $(command -v gmx)"; } | tee -a $LOG
 
 # ---- stage force field and topologies locally -------------------------------
-for d in "$PIPE/$FF.ff" "../$FF.ff"; do
-  [[ -d $d && ! -d $FF.ff ]] && cp -r "$d" . && break
-done
+if [[ -n "$FFSRC" && ! -d "$FF.ff" ]]; then
+  cp -r "$FFSRC" . || { echo "ERROR: could not copy $FFSRC here" >&2; exit 1; }
+fi
+[[ -d "$FF.ff" || -n "${GMXLIB:-}" ]] || { echo "ERROR: $FF.ff missing in $(pwd)" >&2; exit 1; }
 cp "$TPL/CARA.itp" .
 "$PYBIN" "$PIPE/strip_posres.py" CARA.itp 2>&1 | tee -a $LOG
 [[ $PAPS -eq 1 ]] && cp "$PIPE/templates/PAPS/PAPS_REDD_GMX.itp" .

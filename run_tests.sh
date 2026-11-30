@@ -86,6 +86,77 @@ else
   no "truncation did not cap the terminus"
 fi
 
+echo "=== 7. each template reports its expected sulfation pattern ==="
+declare -a PAT=(
+  "CSA_12mer_Full:444444"
+  "CSAC_hybrid_12mer:446464"
+  "CSC_hybrid_12mer:646464"
+  "CSC_12mer:6-6-6-"
+  "DSA_12mer:-4-4-4"
+)
+for c in "${PAT[@]}"; do
+  t=${c%%:*}; want=${c##*:}
+  got=$($PY gag_sequence.py "templates/$t/template.pdb" 2>/dev/null \
+        | sed -n 's/.*reducing end first): //p')
+  [[ "$got" == "$want" ]] && ok "$t pattern $got" \
+                          || no "$t pattern '${got:-none}', expected $want"
+done
+
+echo "=== 8. pdbqt conversion ==="
+if ls tests/data/*.pdbqt >/dev/null 2>&1; then
+  for q in tests/data/*.pdbqt; do
+    n=$($PY pdbqt2pdb.py "$q" -o /tmp/_q.pdb 2>&1 | sed -n 's/.*: \([0-9]*\) atoms.*/\1/p')
+    el=$(awk '/^ATOM|^HETATM/{print substr($0,77,2)}' /tmp/_q.pdb | tr -d ' ' | sort -u | tr '\n' ',')
+    case "$el" in *OA*|*HD*|*SA*) no "$(basename "$q"): AutoDock types left in element column";; 
+      *) ok "$(basename "$q"): $n atoms, elements $el";; esac
+  done
+else
+  echo "  (no .pdbqt in tests/data, skipped)"
+fi
+
+echo "=== 9. a broken interpreter must error, not report NO MATCH ==="
+BAD=""
+for c in /usr/bin/python3.11 /usr/bin/python3.10 /usr/bin/python3.9 /usr/bin/python3; do
+  [[ -x "$c" ]] || continue
+  "$c" -c 'import numpy, networkx' >/dev/null 2>&1 || { BAD=$c; break; }
+done
+if [[ -n "$BAD" ]]; then
+  out=$($PY match_template.py -t templates --python "$BAD" --tsv \
+        tests/data/CSA_Hybrid_12mer_complex.pdb 2>&1)
+  rc=$?
+  if [[ $rc -ne 0 ]] && echo "$out" | grep -q 'cannot import' && ! echo "$out" | grep -q NO_MATCH; then
+    ok "broken interpreter -> hard error, no false NO_MATCH"
+  else
+    no "broken interpreter was not reported as an error (rc=$rc)"
+  fi
+else
+  echo "  (no interpreter without numpy/networkx available to test with, skipped)"
+fi
+
+echo "=== 10. shipped scripts are executable, and batch does not depend on it ==="
+nx=""
+for s in ./*.sh; do [[ -x "$s" ]] || nx="$nx $(basename "$s")"; done
+[[ -z "$nx" ]] && ok "all .sh executable" || no "not executable:$nx (run: chmod +x *.sh)"
+if grep -q 'bash "$PIPE/setup_complex.sh"' batch_setup.sh; then
+  ok "batch_setup.sh invokes setup_complex.sh via bash (exec bit cannot break it)"
+else
+  no "batch_setup.sh calls setup_complex.sh directly; a missing exec bit will break it"
+fi
+
+echo "=== 11. force field is present where setup_complex.sh will look ==="
+FF=charmm36-jul2022
+found=""
+for d in "./$FF.ff" "../$FF.ff" "../pipeline/$FF.ff" ../*_[Ss]etup/"$FF.ff"; do
+  [[ -d "$d" ]] && { found=$d; break; }
+done
+if [[ -n "$found" ]]; then
+  ok "force field found at $found"
+elif [[ -n "${GMXLIB:-}" && -d "${GMXLIB}/$FF.ff" ]]; then
+  ok "force field found via \$GMXLIB"
+else
+  no "$FF.ff not found - setup_complex.sh will stop; run ./install.sh"
+fi
+
 echo
 echo "=== $pass passed, $fail failed ==="
 [[ $fail -eq 0 ]] || exit 1
