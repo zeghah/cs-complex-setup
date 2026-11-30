@@ -4,9 +4,14 @@
 # any machine with the conda env.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
-PY=python3
-command -v conda >/dev/null && conda env list | awk '{print $1}' | grep -qx cs-setup \
-  && PY="conda run -n cs-setup python"
+# use the same interpreter probe as setup_complex.sh and batch_setup.sh, so the
+# tests can never run under a python the pipeline itself would not use
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=find_python.sh
+source "$HERE/find_python.sh" || exit 1
+PY="$PYBIN"
+echo "python: $(command -v "$PY" 2>/dev/null || echo "$PY")"
+echo ""
 pass=0; fail=0
 ok(){ echo "  PASS  $*"; pass=$((pass+1)); }
 no(){ echo "  FAIL  $*"; fail=$((fail+1)); }
@@ -69,12 +74,18 @@ bad=$(echo "$o" | sed -n 's/.*bonds, \([0-9]*\) outside.*/\1/p')
 [[ "$nat" == 42 && "$bad" == 0 ]] && ok "PAPS: 42 atoms, 11 H rebuilt, 0 bad bonds" \
                                   || no "PAPS: atoms=$nat/42 bad_bonds=${bad:-?}"
 
-echo "=== 5. wrong template is rejected ==="
-if $PY remap_gag.py templates/CSA_12mer_Full/template.pdb \
-     tests/data/CSA_Hybrid_12mer_complex.pdb -o /tmp/_x.pdb >/dev/null 2>&1; then
+echo "=== 5. wrong template is rejected, for the right reason ==="
+out5=$($PY remap_gag.py templates/CSA_12mer_Full/template.pdb \
+       tests/data/CSA_Hybrid_12mer_complex.pdb -o /tmp/_x.pdb 2>&1)
+rc5=$?
+if [[ $rc5 -eq 0 ]]; then
   no "hybrid structure wrongly accepted by the CSA template"
+elif echo "$out5" | grep -q 'Traceback'; then
+  no "remap crashed instead of reporting a mismatch (this test would pass on any failure)"
+elif echo "$out5" | grep -qE 'isomorphism|counts differ'; then
+  ok "hybrid structure correctly rejected by the CSA template (chemistry mismatch)"
 else
-  ok "hybrid structure correctly rejected by the CSA template"
+  no "rejected, but not with a recognised mismatch message: $(echo "$out5" | tail -1)"
 fi
 
 echo "=== 6. truncation caps the new terminus ==="
